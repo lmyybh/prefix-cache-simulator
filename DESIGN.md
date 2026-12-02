@@ -48,8 +48,8 @@
 - messages 使用协议中的 role、content 等消息字段，按已确认的纯文本范围应用启动时配置的 tokenizer 默认聊天模板。
 - temperature、top_p、max_tokens、max_completion_tokens 等生成控制参数可以随请求携带，不因出现这些字段而拒绝请求；服务不执行生成，这些参数不改变输入 token、缓存键或命中统计。
 - model 是请求中的模型标识；服务仍使用启动时指定的 tokenizer，不按请求动态加载或切换 tokenizer。
-- 此次确认的是请求格式兼容；返回内容沿用模拟器命中明细契约。OpenAI 响应结构和 SSE 流式响应尚未约定。
-- request_id 是本服务的可选扩展字段；提供时保留原值，缺失时由服务生成。请求结果和低命中记录均包含最终使用的 request_id。
+- 请求格式兼容；返回内容沿用模拟器命中明细契约，不生成 OpenAI Chat Completion 对象或 SSE 流。stream 参数不改变响应形式，始终返回明细 JSON。
+- request_id 是本服务的可选扩展字段；提供时保留原值，缺失时由服务生成 UUID。请求结果和低命中记录均包含最终使用的 request_id。
 - 官方格式参考：[Create chat completion](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)。
 
 ## 请求处理契约
@@ -72,7 +72,7 @@
 - 缓存状态：cached_tokens、cached_pages、capacity_tokens、evicted_tokens、evicted_nodes。
 - 所有 hit_rate 与 low_hit_threshold 使用 0 到 1 的比例；默认 low_hit_threshold=0.2。累计 hit_rate=sum(hit_tokens)/sum(input_tokens)，没有成功请求时为 null。
 - 无限容量的 capacity_tokens 表达为 null；page_size 为正整数，默认 1；context_len 为正整数；有限 capacity_tokens 必须严格大于 context_len 且可被 page_size 整除。
-- 低命中记录按 sequence_no 升序分页返回，保存到 clear 或进程退出；不保存 messages 或完整 token 序列作为请求历史。
+- 低命中记录按 sequence_no 升序分页返回，使用 offset（默认 0）和 limit（默认 100）；响应包含 total、offset、limit、items。保存到 clear 或进程退出；不保存 messages 或完整 token 序列作为请求历史。
 
 ## 关键验证场景
 
@@ -108,4 +108,4 @@
 
 ## 状态
 
-功能设计、代码风格和实现选型已确认，包括 OpenAI 请求格式兼容与可选 request_id。当前交付为设计与仓库约束文档；尚未开始实现。
+功能设计、代码风格和实现选型已确认，包括 OpenAI 请求格式兼容与可选 request_id。第一版实现包括纯 Python radix cache、tokenizer、单进程 HTTP 服务与启动命令；使用方式见 README.md。

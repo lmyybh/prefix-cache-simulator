@@ -1,0 +1,86 @@
+# Prefix Cache Simulator
+
+按请求顺序模拟 SGLang 风格 radix cache 的前缀复用率，支持无限容量和有限容量节点 LRU。只模拟输入 token，不执行模型生成。
+
+## 安装与启动
+
+需要 Python 3.11 或更新版本。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+
+prefix-cache-simulator \
+  --tokenizer /path/to/tokenizer \
+  --context-len 32768 \
+  --page-size 1 \
+  --port 8000
+```
+
+`--tokenizer` 可以是本地目录或 Hugging Face 模型标识，需要自带默认 chat template。模板调用固定使用 `add_generation_prompt=true`。
+
+省略 `--capacity-tokens` 表示无限容量；有限容量必须严格大于 `--context-len`，并且是 `--page-size` 的整数倍。例如增加 `--capacity-tokens 65536`。低命中阈值通过 `--low-hit-threshold` 指定，默认 `0.2`，严格低于阈值才记录。
+
+每个进程只有一份缓存与统计，使用单 worker。比较不同容量时，在不同端口启动服务。
+
+## 提交请求
+
+```bash
+curl http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "my-model",
+    "messages": [{"role": "user", "content": "你好"}],
+    "request_id": "example-1",
+    "temperature": 0.7,
+    "max_tokens": 128
+  }'
+```
+
+请求采用 OpenAI Chat Completions 的文本消息格式；支持字符串 content 和 `type=text` 的 content 数组。`request_id` 为可选扩展字段，缺失时生成 UUID；重复 ID 仍作为不同访问计数。`model` 不切换启动时配置的 tokenizer，生成参数不影响模拟。工具调用和多模态输入返回 400。
+
+返回模拟器明细 JSON：
+
+```json
+{
+  "sequence_no": 1,
+  "request_id": "example-1",
+  "input_tokens": 12,
+  "hit_tokens": 0,
+  "miss_tokens": 12,
+  "hit_rate": 0.0
+}
+```
+
+上面的 token 数仅为示例，实际值由 tokenizer 和模板决定。响应是命中明细；不生成 Chat Completion 文本或 SSE 流，携带 `stream` 参数也返回同一明细 JSON。
+
+## 查询与清空
+
+```bash
+curl http://127.0.0.1:8000/stats
+curl 'http://127.0.0.1:8000/low-hit-requests?offset=0&limit=100'
+curl -X POST http://127.0.0.1:8000/clear
+```
+
+统计返回累计 token 加权命中率、当前缓存占用和累计驱逐量。没有成功请求时命中率为 `null`；查询不会刷新 LRU。低命中分页包含 `total`、`offset`、`limit` 和 `items`，按请求序号升序排列，默认每页 100 条。
+
+`clear` 清空缓存、统计、低命中记录并重置序号，保留启动配置。所有状态保存在内存；低命中记录一直保留到 clear 或重启。
+
+模板分词后的 token 总数超过 `context_len`，以及无效消息或零 token 输入，返回 400，不修改缓存和统计，服务继续运行。程序内部错误正常暴露为 500。
+
+## 命中口径
+
+累计命中率为 `sum(hit_tokens) / sum(input_tokens)`。不完整 page 不缓存但计入分母；`page_size=4` 时，10 token 的重复请求最多命中 8 token，即 80%。无限容量得到给定请求顺序下的前缀复用上限；有限容量结果取决于节点 LRU，并非预知未来的最优策略。
+
+节点分裂、访问更新和整叶节点驱逐参考 SGLang。一次驱逐可能释放多个 page，最终占用可能低于配置容量。更多约定见 [DESIGN.md](DESIGN.md)、[CONTEXT.md](CONTEXT.md) 和 [命中语义 ADR](docs/adr/0001-prefix-reuse-semantics.md)。
+
+## 开发验证
+
+```bash
+python -m pytest
+ruff check .
+ruff format --check .
+```
+
+测试在本地生成一个带聊天模板的小 tokenizer，不下载模型，也不依赖 GPU 或 PyTorch。
