@@ -21,7 +21,7 @@
 - 配置 context_len；不支持请求超出容量的情况，有限容量必须严格大于 context_len。
 - 请求逐条通过 HTTP 接口发送，不提供批量接口；分词由固定大小的进程池并行执行，完成后在主进程串行提交缓存和统计，服务分配递增 sequence_no。
 - request_id 优先保留调用方提供的值，允许重复；未提供时由服务生成。sequence_no 是当前统计周期内的记录标识，每次提交均算一次访问。
-- tokenizer 地址、context_len、容量、page_size、低命中阈值均在启动时指定。
+- tokenizer 地址、容量、page_size、低命中阈值均在启动时指定；context_len 可显式指定或从本地模型配置解析。
 - clear 是服务级重置，清空缓存、统计和低命中记录并重置序号，保留启动配置，等同使用相同参数重启。
 - 统计包含请求数、输入/命中/未命中 token 数及加权命中率，当前缓存 token/page 数和容量，以及驱逐 token/节点数；空统计命中率为 null。
 - 单次提交返回命中明细；除低命中记录外不保存逐请求历史。
@@ -120,3 +120,13 @@
 - GET 查询返回已经提交的状态，不等待分词。
 - clear 立即重置已提交状态，不等待或取消在途分词；在途请求完成后计入新的统计周期。
 - 无限容量下，同一 clear 周期内同一批请求的最终累计命中率与顺序无关；逐请求命中率和低命中记录仍可能变化。有限容量的累计命中率也可能随顺序变化。
+
+
+## 上下文长度解析
+
+- 显式 --context-len 优先，否则读取 tokenizer 本地目录的 config.json。
+- 优先读取 text_config.max_position_embeddings；不存在时读取顶层 max_position_embeddings。
+- 解析值必须是正整数，不接受布尔值、字符串或小数；缺失、无效或文件不可读时启动失败，提示显式指定 --context-len。
+- 不额外乘以 rope_scaling.factor，不使用 tokenizer 的 model_max_length。
+- 启动时输出最终长度与来源；有限容量仍须严格大于该长度。
+- 使用 Hugging Face 模型标识而非本地目录时，需要显式指定 --context-len。

@@ -18,7 +18,9 @@ prefix-cache-simulator \
   --port 8000
 ```
 
-`--tokenizer` 可以是本地目录或 Hugging Face 模型标识，需要自带默认 chat template。模板调用固定使用 `add_generation_prompt=true`。
+`--tokenizer` 可以是本地目录或 Hugging Face 模型标识，需要自带默认 chat template。使用本地目录时可省略 `--context-len`，服务从 `config.json` 优先读取 `text_config.max_position_embeddings`，否则读取顶层 `max_position_embeddings`。显式参数优先；字段必须为正整数，文件或字段无效时启动报错。不额外乘以 RoPE scaling factor。启动时输出最终长度与来源。使用 Hugging Face 模型标识时需显式提供 `--context-len`。
+
+模板调用固定使用 `add_generation_prompt=true`。
 
 省略 `--capacity-tokens` 表示无限容量；有限容量必须严格大于 `--context-len`，并且是 `--page-size` 的整数倍。例如增加 `--capacity-tokens 65536`。低命中阈值通过 `--low-hit-threshold` 指定，默认 `0.2`，严格低于阈值才记录。
 

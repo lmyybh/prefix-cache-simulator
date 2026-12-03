@@ -1,8 +1,11 @@
 import argparse
 import asyncio
+import json
 import multiprocessing
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
 
 import uvicorn
@@ -115,10 +118,38 @@ def create_app(config: Config) -> FastAPI:
     return app
 
 
+def resolve_context_len(address: str, explicit: int | None) -> tuple[int, str]:
+    if explicit is not None:
+        return explicit, "--context-len"
+    path = Path(address) / "config.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"Cannot read {path}; specify --context-len explicitly: {exc}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must contain an object; specify --context-len")
+    # Text configuration takes precedence over a multimodal wrapper's settings.
+    text_config = data.get("text_config")
+    if isinstance(text_config, dict) and "max_position_embeddings" in text_config:
+        value = text_config["max_position_embeddings"]
+        field = "text_config.max_position_embeddings"
+    else:
+        value = data.get("max_position_embeddings")
+        field = "max_position_embeddings"
+    if type(value) is not int or value <= 0:
+        raise ValueError(
+            f"{path}: {field} must be a positive integer; specify --context-len"
+        )
+    # The configured limit may already include RoPE scaling.
+    return value, f"{path}:{field}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Simulate radix prefix cache hits")
     parser.add_argument("--tokenizer", required=True)
-    parser.add_argument("--context-len", required=True, type=int)
+    parser.add_argument("--context-len", type=int)
     parser.add_argument("--capacity-tokens", type=int, default=None)
     parser.add_argument("--page-size", type=int, default=1)
     parser.add_argument("--low-hit-threshold", type=float, default=0.2)
@@ -127,9 +158,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     try:
+        context_len, context_source = resolve_context_len(
+            args.tokenizer, args.context_len
+        )
         config = Config(
             args.tokenizer,
-            args.context_len,
+            context_len,
             args.capacity_tokens,
             args.page_size,
             args.low_hit_threshold,
@@ -137,6 +171,7 @@ def main() -> None:
         )
     except ValueError as exc:
         parser.error(str(exc))
+    print(f"context_len={context_len} (source: {context_source})", file=sys.stderr)
     uvicorn.run(create_app(config), host=args.host, port=args.port, workers=1)
 
 
