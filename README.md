@@ -18,7 +18,19 @@ prefix-cache-simulator \
   --port 8000
 ```
 
-`--tokenizer` 可以是本地目录或 Hugging Face 模型标识，需要自带默认 chat template。使用本地目录时可省略 `--context-len`，服务从 `config.json` 优先读取 `text_config.max_position_embeddings`，否则读取顶层 `max_position_embeddings`。显式参数优先；字段必须为正整数，文件或字段无效时启动报错。不额外乘以 RoPE scaling factor。启动时输出最终长度与来源。使用 Hugging Face 模型标识时需显式提供 `--context-len`。
+`--tokenizer` 可以是内置模型名称、本地目录或 Hugging Face 模型标识，需要自带默认 chat template。使用内置模型或本地目录时可省略 `--context-len`，服务从 `config.json` 优先读取 `text_config.max_position_embeddings`，否则读取顶层 `max_position_embeddings`。显式参数优先；字段必须为正整数，文件或字段无效时启动报错。不额外乘以 RoPE scaling factor。启动时输出最终长度与来源。使用 Hugging Face 模型标识时需显式提供 `--context-len`。
+
+内置模型 `DeepSeek-V4.1-Flash` 对应仓库的 `models/DeepSeek-V4.1-Flash/`，路径解析不依赖启动时的工作目录。可直接启动：
+
+```bash
+prefix-cache-simulator --tokenizer DeepSeek-V4.1-Flash
+```
+
+`DeepSeek-V4.1-Flash-1017` 是同一模型的别名，使用相同的 tokenizer、聊天模板和上下文配置，也可以通过 `--tokenizer DeepSeek-V4.1-Flash-1017` 启动。
+
+默认上下文长度为 1,048,576 token，缓存容量无限。内置目录只包含 `tokenizer.json`、`tokenizer_config.json`、`chat_template.jinja` 和 `config.json`，不加载模型权重。新增内置模型时，在 `prefix_cache_simulator/models.py` 的 `BUILTIN_MODELS` 中添加名称和目录映射；名称按大小写精确匹配，优先解析内置名称，其他输入保持原有路径或 Hugging Face 标识语义。
+
+`models/` 的 tokenizer 文件作为包资源一起安装，普通安装和 editable 安装均支持内置名称；更改打包配置后需重新安装项目。
 
 模板调用固定使用 `add_generation_prompt=true`。
 
@@ -85,7 +97,7 @@ ruff check .
 ruff format --check .
 ```
 
-测试在本地生成一个带聊天模板的小 tokenizer，不下载模型，也不依赖 GPU 或 PyTorch。
+多数测试在本地生成一个带聊天模板的小 tokenizer；内置模型启动测试使用随包提供的 DeepSeek tokenizer。测试不下载模型，也不依赖 GPU 或 PyTorch。
 
 
 ## 并行分词

@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .models import BUILTIN_MODELS, resolve_tokenizer
 from .simulator import Config, InvalidInput, Result, Simulator
 from .tokenizer import (
     ChatTokenizer,
@@ -148,7 +149,14 @@ def resolve_context_len(address: str, explicit: int | None) -> tuple[int, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Simulate radix prefix cache hits")
-    parser.add_argument("--tokenizer", required=True)
+    parser.add_argument(
+        "--tokenizer",
+        required=True,
+        help=(
+            "Built-in model name, local directory, or Hugging Face model ID "
+            f"(built-in: {', '.join(BUILTIN_MODELS)})"
+        ),
+    )
     parser.add_argument("--context-len", type=int)
     parser.add_argument("--capacity-tokens", type=int, default=None)
     parser.add_argument("--page-size", type=int, default=1)
@@ -158,11 +166,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     try:
-        context_len, context_source = resolve_context_len(
-            args.tokenizer, args.context_len
-        )
+        tokenizer = resolve_tokenizer(args.tokenizer)
+        context_len, context_source = resolve_context_len(tokenizer, args.context_len)
         config = Config(
-            args.tokenizer,
+            tokenizer,
             context_len,
             args.capacity_tokens,
             args.page_size,

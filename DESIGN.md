@@ -124,6 +124,10 @@
 
 ## 上下文长度解析
 
+- --tokenizer 支持内置模型名称、本地目录和 Hugging Face 模型标识。启动时先将精确匹配的内置名称解析为绝对本地路径，再用于上下文长度解析、主进程校验和分词工作进程加载；其他输入原样保留。
+- 内置模型通过静态名称到目录映射注册；DeepSeek-V4.1-Flash 对应仓库 models/DeepSeek-V4.1-Flash/，不依赖启动工作目录。已注册目录缺失时启动失败，不转为远程下载。
+- DeepSeek-V4.1-Flash-1017 是 DeepSeek-V4.1-Flash 的别名，映射到相同目录，分词、聊天模板和上下文配置完全相同。
+- models/ 中的 JSON 和 Jinja tokenizer 资源随 Python 包安装，普通安装和 editable 安装均支持内置模型名称。
 - 显式 --context-len 优先，否则读取 tokenizer 本地目录的 config.json。
 - 优先读取 text_config.max_position_embeddings；不存在时读取顶层 max_position_embeddings。
 - 解析值必须是正整数，不接受布尔值、字符串或小数；缺失、无效或文件不可读时启动失败，提示显式指定 --context-len。

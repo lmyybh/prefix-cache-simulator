@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from prefix_cache_simulator.models import BUILTIN_MODELS, resolve_tokenizer
 from prefix_cache_simulator.server import resolve_context_len
 from prefix_cache_simulator.simulator import Config
 
@@ -102,3 +103,58 @@ def test_tokenizer_warning_filter_preserves_other_diagnostics(capsys):
     assert "deepseek_v41" not in output
     assert "Another tokenizer warning" in output
     assert "Tokenizer load failed" in output
+
+
+@pytest.mark.parametrize(
+    "address", ["./DeepSeek-V4.1-Flash", "/tmp/model", "org/model"]
+)
+def test_unregistered_tokenizer_address_is_preserved(address):
+    assert resolve_tokenizer(address) == address
+
+
+def test_missing_builtin_directory_fails_without_remote_fallback(tmp_path, monkeypatch):
+    monkeypatch.setitem(BUILTIN_MODELS, "DeepSeek-V4.1-Flash", tmp_path / "missing")
+    with pytest.raises(ValueError, match="Built-in model .* directory is missing"):
+        resolve_tokenizer("DeepSeek-V4.1-Flash")
+
+
+@pytest.mark.parametrize("name", ["DeepSeek-V4.1-Flash", "DeepSeek-V4.1-Flash-1017"])
+def test_builtin_cli_from_another_directory(tmp_path, name):
+    import subprocess
+    import sys
+
+    script = """
+import sys
+from fastapi.testclient import TestClient
+from prefix_cache_simulator import server
+
+builtin_name = sys.argv[1]
+
+def serve(app, **kwargs):
+    with TestClient(app) as client:
+        body = {"model": builtin_name,
+                "messages": [{"role": "user", "content": "你好"}]}
+        first = client.post("/v1/chat/completions", json=body)
+        second = client.post("/v1/chat/completions", json=body)
+        assert first.status_code == second.status_code == 200
+        assert first.json()["input_tokens"] > 0
+        assert first.json()["hit_tokens"] == 0
+        assert second.json()["hit_tokens"] == first.json()["input_tokens"]
+        assert client.get("/stats").json()["request_count"] == 2
+
+server.uvicorn.run = serve
+sys.argv = ["prefix-cache-simulator", "--tokenizer", builtin_name,
+            "--tokenizer-workers", "1"]
+server.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, name],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert str(BUILTIN_MODELS[name]) in result.stderr
+    assert "1048576 tokens" in result.stderr
+    assert "config.json:text_config.max_position_embeddings" in result.stderr

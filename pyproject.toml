@@ -14,8 +14,12 @@ dev = ["pytest", "httpx", "ruff"]
 [project.scripts]
 prefix-cache-simulator = "prefix_cache_simulator.server:main"
 
-[tool.setuptools.packages.find]
-include = ["prefix_cache_simulator*"]
+[tool.setuptools]
+packages = ["prefix_cache_simulator", "prefix_cache_simulator.model_assets"]
+package-dir = {"prefix_cache_simulator.model_assets" = "models"}
+
+[tool.setuptools.package-data]
+"prefix_cache_simulator.model_assets" = ["*/*.json", "*/*.jinja"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
