@@ -131,3 +131,59 @@ def test_internal_bug_is_500_instead_of_fabricated_hit(tokenizer_path, monkeypat
     ) as client:
         assert client.post("/v1/chat/completions", json=payload()).status_code == 500
         assert client.get("/stats").json()["request_count"] == 0
+
+
+def test_completion_order_and_clear_during_tokenization(tokenizer_path, monkeypatch):
+    import asyncio
+    from concurrent.futures import Future
+
+    from prefix_cache_simulator import server
+
+    pending = []
+
+    class ControlledPool:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def submit(self, fn, messages):
+            future = Future()
+            pending.append(future)
+            return future
+
+    monkeypatch.setattr(server, "ProcessPoolExecutor", ControlledPool)
+    app = create_app(Config(tokenizer_path, 8))
+    endpoints = {route.path: route.endpoint for route in app.routes}
+
+    async def scenario():
+        async with app.router.lifespan_context(app):
+            first = asyncio.create_task(
+                endpoints["/v1/chat/completions"](
+                    server.ChatRequest(**payload(request_id="first"))
+                )
+            )
+            await asyncio.sleep(0)
+            second = asyncio.create_task(
+                endpoints["/v1/chat/completions"](
+                    server.ChatRequest(**payload(request_id="second"))
+                )
+            )
+            await asyncio.sleep(0)
+            pending[1].set_result([1, 2])
+            result = await second
+            assert result.request_id == "second"
+            assert result.sequence_no == 1
+            assert result.hit_tokens == 0
+            assert (await endpoints["/stats"]())["request_count"] == 1
+            await endpoints["/clear"]()
+            pending[0].set_result([1, 2])
+            result = await first
+            assert result.sequence_no == 1
+            assert result.hit_tokens == 0
+
+    asyncio.run(scenario())

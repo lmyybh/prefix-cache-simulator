@@ -19,3 +19,16 @@ class ChatTokenizer:
             )
         except (TemplateError, ValueError) as exc:
             raise InvalidMessages(str(exc)) from exc
+
+
+_worker_tokenizer: ChatTokenizer | None = None
+
+
+def initialize_worker(address: str) -> None:
+    global _worker_tokenizer
+    _worker_tokenizer = ChatTokenizer(address)
+
+
+def encode_messages(messages: list[dict[str, str]]) -> list[int]:
+    assert _worker_tokenizer is not None
+    return _worker_tokenizer.encode(messages)

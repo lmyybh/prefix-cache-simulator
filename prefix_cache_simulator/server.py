@@ -1,5 +1,8 @@
 import argparse
-from threading import Lock
+import asyncio
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 import uvicorn
@@ -9,7 +12,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .simulator import Config, InvalidInput, Result, Simulator
-from .tokenizer import ChatTokenizer, InvalidMessages
+from .tokenizer import (
+    ChatTokenizer,
+    InvalidMessages,
+    encode_messages,
+    initialize_worker,
+)
 
 
 class TextPart(BaseModel):
@@ -50,10 +58,23 @@ class ChatRequest(BaseModel):
 
 
 def create_app(config: Config) -> FastAPI:
-    tokenizer = ChatTokenizer(config.tokenizer)
+    # Fail before serving if the configured default template is unavailable.
+    ChatTokenizer(config.tokenizer)
     simulator = Simulator(config)
-    lock = Lock()
-    app = FastAPI(title="Prefix Cache Simulator")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        with ProcessPoolExecutor(
+            max_workers=config.tokenizer_workers,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=initialize_worker,
+            initargs=(config.tokenizer,),
+        ) as pool:
+            app.state.tokenizer_pool = pool
+            app.state.tokenizer_slots = asyncio.Semaphore(config.tokenizer_workers * 2)
+            yield
+
+    app = FastAPI(title="Prefix Cache Simulator", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(
@@ -62,33 +83,34 @@ def create_app(config: Config) -> FastAPI:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     @app.post("/v1/chat/completions")
-    def completions(body: ChatRequest) -> Result:
-        with lock:
+    async def completions(body: ChatRequest) -> Result:
+        async with app.state.tokenizer_slots:
             try:
-                tokens = tokenizer.encode([m.for_template() for m in body.messages])
-                result = simulator.submit(tokens, body.request_id)
+                tokens = await asyncio.get_running_loop().run_in_executor(
+                    app.state.tokenizer_pool,
+                    encode_messages,
+                    [m.for_template() for m in body.messages],
+                )
+                # No await during submission: all cache state belongs to this loop.
+                return simulator.submit(tokens, body.request_id)
             except (InvalidMessages, InvalidInput) as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            return result
 
     @app.get("/stats")
-    def stats() -> dict[str, int | float | None]:
-        with lock:
-            return simulator.stats()
+    async def stats() -> dict[str, int | float | None]:
+        return simulator.stats()
 
     @app.get("/low-hit-requests")
-    def low_hits(
+    async def low_hits(
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1)] = 100,
     ) -> dict:
-        with lock:
-            return simulator.low_hit_page(offset, limit)
+        return simulator.low_hit_page(offset, limit)
 
     @app.post("/clear")
-    def clear() -> dict[str, str]:
-        with lock:
-            simulator.clear()
-            return {"status": "cleared"}
+    async def clear() -> dict[str, str]:
+        simulator.clear()
+        return {"status": "cleared"}
 
     return app
 
@@ -100,6 +122,7 @@ def main() -> None:
     parser.add_argument("--capacity-tokens", type=int, default=None)
     parser.add_argument("--page-size", type=int, default=1)
     parser.add_argument("--low-hit-threshold", type=float, default=0.2)
+    parser.add_argument("--tokenizer-workers", type=int, default=2)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
@@ -110,6 +133,7 @@ def main() -> None:
             args.capacity_tokens,
             args.page_size,
             args.low_hit_threshold,
+            args.tokenizer_workers,
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -55,6 +55,7 @@ def test_invalid_length_leaves_state_unchanged():
     "kwargs",
     [
         {"context_len": 0},
+        {"tokenizer_workers": 0},
         {"page_size": 0},
         {"capacity_tokens": 8},
         {"capacity_tokens": 11, "page_size": 2},

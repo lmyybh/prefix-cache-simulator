@@ -16,7 +16,11 @@ class Config:
     page_size: int = 1
     low_hit_threshold: float = 0.2
 
+    tokenizer_workers: int = 2
+
     def __post_init__(self) -> None:
+        if self.tokenizer_workers <= 0:
+            raise ValueError("tokenizer_workers must be positive")
         if self.context_len <= 0 or self.page_size <= 0:
             raise ValueError("context_len and page_size must be positive")
         if self.capacity_tokens is not None:
