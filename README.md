@@ -38,6 +38,20 @@ prefix-cache-simulator --tokenizer DeepSeek-V4.1-Flash
 
 每个进程只有一份缓存与统计，使用单 worker。比较不同容量时，在不同端口启动服务。
 
+## 容器启动
+
+在仓库根目录构建并启动：
+
+```bash
+docker build -f maas/Dockerfile -t prefix-cache-simulator .
+docker run --rm -p 8000:8000 \
+  -e TOKENIZER=DeepSeek-V4.1-Flash \
+  -e PAGE_SIZE=4 \
+  prefix-cache-simulator
+```
+
+`maas/run.sh` 将非空环境变量 `TOKENIZER`、`CONTEXT_LEN`、`CAPACITY_TOKENS`、`PAGE_SIZE`、`LOW_HIT_THRESHOLD`、`TOKENIZER_WORKERS`、`HOST`、`PORT` 转为同名的小写连字符参数，例如 `CONTEXT_LEN` → `--context-len`。其他环境变量不转为参数。默认使用内置 tokenizer `DeepSeek-V4.1-Flash`，监听 `0.0.0.0:8000`；其余默认值沿用服务配置。脚本末尾传入的命令行参数优先于环境变量，也可以直接运行 `./maas/run.sh --page-size 4`（需先安装项目）。
+
 ## 提交请求
 
 ```bash
