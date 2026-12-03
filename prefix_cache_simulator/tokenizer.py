@@ -1,5 +1,27 @@
+import logging
+
 from jinja2 import TemplateError
-from transformers import AutoTokenizer
+
+
+class TokenizerLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        return not (
+            record.levelno == logging.WARNING
+            and (
+                message.startswith("PyTorch was not found. Models won't be available")
+                or (
+                    message.startswith("You are using a model of type ")
+                    and "to instantiate a model of type ``." in message
+                )
+            )
+        )
+
+
+# Install before importing Transformers, including in spawned workers.
+_tokenizer_log_filter = TokenizerLogFilter()
+for _logger_name in ("transformers", "transformers.configuration_utils"):
+    logging.getLogger(_logger_name).addFilter(_tokenizer_log_filter)
 
 
 class InvalidMessages(ValueError):
@@ -8,6 +30,8 @@ class InvalidMessages(ValueError):
 
 class ChatTokenizer:
     def __init__(self, address: str) -> None:
+        from transformers import AutoTokenizer
+
         self.tokenizer = AutoTokenizer.from_pretrained(address)
         # Resolves the default as well as checking that one actually exists.
         self.tokenizer.get_chat_template()

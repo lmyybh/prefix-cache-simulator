@@ -130,3 +130,10 @@
 - 不额外乘以 rope_scaling.factor，不使用 tokenizer 的 model_max_length。
 - 启动时输出最终长度与来源；有限容量仍须严格大于该长度。
 - 使用 Hugging Face 模型标识而非本地目录时，需要显式指定 --context-len。
+
+
+## 启动信息
+
+启动时显示服务地址、tokenizer 路径、上下文长度及来源、缓存容量、page 大小、分词进程数、低命中阈值和接口列表。Uvicorn 继续输出实际监听与服务生命周期日志。
+
+仅过滤 Transformers 的未安装 PyTorch 提示，以及加载到空模型类型时的类型不匹配提示；其他警告和错误保留。过滤同样适用于分词子进程。

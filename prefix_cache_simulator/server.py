@@ -171,8 +171,26 @@ def main() -> None:
         )
     except ValueError as exc:
         parser.error(str(exc))
-    print(f"context_len={context_len} (source: {context_source})", file=sys.stderr)
-    uvicorn.run(create_app(config), host=args.host, port=args.port, workers=1)
+    app = create_app(config)
+    capacity = (
+        "unlimited" if config.capacity_tokens is None else str(config.capacity_tokens)
+    )
+    print(
+        "\nPrefix Cache Simulator\n"
+        f"  Service:           http://{args.host}:{args.port}\n"
+        f"  Tokenizer:         {config.tokenizer}\n"
+        f"  Context length:    {config.context_len} tokens\n"
+        f"  Context source:    {context_source}\n"
+        f"  Cache capacity:    {capacity} tokens\n"
+        f"  Page size:         {config.page_size} tokens\n"
+        f"  Tokenizer workers: {config.tokenizer_workers}\n"
+        f"  Low-hit threshold: {config.low_hit_threshold:.0%}\n"
+        "  Endpoints:         POST /v1/chat/completions, GET /stats,\n"
+        "                     GET /low-hit-requests, POST /clear\n",
+        file=sys.stderr,
+        flush=True,
+    )
+    uvicorn.run(app, host=args.host, port=args.port, workers=1)
 
 
 if __name__ == "__main__":

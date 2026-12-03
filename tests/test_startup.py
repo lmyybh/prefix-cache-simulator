@@ -55,3 +55,50 @@ def test_invalid_model_config_requires_explicit_limit(tmp_path, raw):
         (tmp_path / "config.json").write_text(raw)
     with pytest.raises(ValueError, match="--context-len"):
         resolve_context_len(str(tmp_path), None)
+
+
+def test_cli_service_summary_and_import_warnings(tokenizer_path):
+    import subprocess
+    import sys
+
+    script = """
+import sys
+from prefix_cache_simulator import server
+server.uvicorn.run = lambda *args, **kwargs: None
+sys.argv = ["prefix-cache-simulator", "--tokenizer", sys.argv[1],
+            "--context-len", "8192", "--page-size", "256",
+            "--tokenizer-workers", "4", "--port", "32110"]
+server.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, tokenizer_path],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "PyTorch was not found" not in result.stderr
+    assert "Prefix Cache Simulator" in result.stderr
+    assert "http://127.0.0.1:32110" in result.stderr
+    assert "8192 tokens" in result.stderr
+    assert "unlimited tokens" in result.stderr
+    assert "Tokenizer workers: 4" in result.stderr
+
+
+def test_tokenizer_warning_filter_preserves_other_diagnostics(capsys):
+    import logging
+
+    from prefix_cache_simulator.tokenizer import TokenizerLogFilter
+
+    logger = logging.Logger("test")
+    logger.addFilter(TokenizerLogFilter())
+    logger.addHandler(logging.StreamHandler())
+    logger.warning(
+        "You are using a model of type `deepseek_v41` to instantiate "
+        "a model of type ``. This may be expected"
+    )
+    logger.warning("Another tokenizer warning")
+    logger.error("Tokenizer load failed")
+    output = capsys.readouterr().err
+    assert "deepseek_v41" not in output
+    assert "Another tokenizer warning" in output
+    assert "Tokenizer load failed" in output
